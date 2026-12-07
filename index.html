@@ -813,7 +813,8 @@
                         var lat = state["lat"];
                         var operator = state["ownOp"] || 'Unknown'
                         var rego = state["r"] || "Unknown"
-                        //var baroAltitude = state["alt_baro"];
+                        var model = state["desc" || "Unknown"]
+                        var baroAltitude = state["alt_baro"];
                         //var geoAltitude = state["alt_geom"];
                         //var altitude = geoAltitude !== null ? geoAltitude : baroAltitude;
                         var velocity = state["gs"];
@@ -822,8 +823,8 @@
                         // Skip if coordinates are null
                         if (lat === null || lon === null) continue;
 
-                        // Convert velocity from m/s to km/h
-                        var speedKmh = velocity !== null ? (velocity * 3.6).toFixed(1) : 'N/A';
+                        // Convert velocity from knots to km/h
+                        var speedKmh = velocity !== null ? (velocity * 1.852).toFixed(1) : 'N/A';
 
                         // Convert altitude from meters to feet
                         //var altitudeFt = altitude !== null ? (altitude * 3.28084).toFixed(0) : 'N/A';
@@ -835,9 +836,10 @@
                             'ICAO24: ' + icao24 + '<br>' +
                             'Operator: ' + operator + '<br>' +
                             'Rego: ' + rego + '<br>' +
+                            'Model: ' + model + '<br>' +
                             //'Origin: ' + origin + '<br>' +
                             'Speed: ' + speedKmh + ' km/h<br>' +
-                            //'Altitude: ' + altitude + ' ft<br>' +
+                            'Altitude: ' + baroAltitude + ' ft<br>' +
                             'Heading: ' + headingDeg + '°';
 
                         var flightMarker = L.marker([lat, lon], {
