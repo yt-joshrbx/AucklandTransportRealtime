@@ -41,7 +41,7 @@
     <script async src="https://www.googletagmanager.com/gtag/js?id=UA-77710107-12"></script>
     <script>
         window.dataLayer = window.dataLayer || [];
-        function gtag(){dataLayer.push(arguments);} 
+        function gtag(){dataLayer.push(arguments);}
         gtag('js', new Date());
         gtag('config', 'UA-77710107-12');
     </script>
@@ -56,13 +56,11 @@
             worldCopyJump: true
         });
 
-        var positron = L.tileLayer.provider('CartoDB.Positron').addTo(map);
+        var openStreetMap = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(map);
 
         var baseMaps = {
-            "OSM": L.tileLayer.provider("OpenStreetMap.Mapnik"),
+            //"OSM": openStreetMap,
             "OSM Grayscale": L.tileLayer.provider("OpenStreetMap.BlackAndWhite"),
-            "CartoDB Positron": positron,
-            "CartoDB Dark Matter": L.tileLayer.provider("CartoDB.DarkMatter"),
             "ESRI WorldImagery": L.tileLayer.provider("Esri.WorldImagery"),
             "Google Hybrid": L.tileLayer('http://{s}.google.com/vt/lyrs=s,h&x={x}&y={y}&z={z}', {
                 maxZoom: 20,
@@ -97,6 +95,15 @@
             iconAnchor: [16, 16],
             popupAnchor: [0, -16],
             className: 'transit-marker flight-marker'
+        });
+
+        // Tram icon (tram.png, 32x32, rotated by heading)
+        var tramIcon = L.icon({
+            iconUrl: 'lightrail.png',
+            iconSize: [32, 32],
+            iconAnchor: [16, 16],
+            popupAnchor: [0, -16],
+            className: 'transit-marker tram-marker'
         });
 
         var twentyfourR = L.icon({
@@ -235,7 +242,7 @@
             popupAnchor: [0, -16],
             className: 'transit-marker enviro500-marker'
         });
-        
+
         var nxEnviro500Icon = L.icon({
             iconUrl: 'Enviro500NX.png',
             iconSize: [80, 32],
@@ -299,7 +306,7 @@
             popupAnchor: [0, -16],
             className: 'transit-marker scania-marker'
         });
-        
+
         var scaniaLIcon = L.icon({
             iconUrl: 'KBBTXL.png',
             iconSize: [88, 24],
@@ -315,7 +322,7 @@
             popupAnchor: [0, -16],
             className: 'transit-marker ScaniaK320UB6KBB-marker'
         });
-        
+
         var scaniaBIcon = L.icon({
             iconUrl: 'ScaniaBonluck.png',
             iconSize: [96, 24],
@@ -387,7 +394,7 @@
             popupAnchor: [0, -16],
             className: 'transit-marker MAN12223-marker'
         });
-        
+
         var man16250Icon = L.icon({
             iconUrl: 'MAN162X0GBV.png',
             iconSize: [80, 24],
@@ -555,7 +562,8 @@
             4: L.layerGroup().addTo(map),
             null: L.layerGroup().addTo(map),
             stops: L.layerGroup().addTo(map),
-            flights: L.layerGroup().addTo(map)
+            flights: L.layerGroup().addTo(map),
+            trams: L.layerGroup().addTo(map)
         };
 
         var search = L.control.search({
@@ -593,7 +601,8 @@
             "AT Ferries": layers[4],
             "Out of Service": layers[null],
             "Bus Stops": layers.stops,
-            "Flights": layers.flights
+            "Flights": layers.flights,
+            "Trams": layers.trams,
         };
 
         L.control.layers(baseMaps, overlayMaps).addTo(map);
@@ -635,6 +644,7 @@
 
         // plates.json map (loaded at startup)
         var plateMap = {};
+        var tramMap = {};
         var modelIconMap = {
             "Enviro200.png": enviro200Icon,
             "OuterLinkE200.png": outE200Icon,
@@ -675,6 +685,14 @@
             "et12airportlink.png": et12airIcon
         };
 
+        function authToTraccar() {
+          return fetch('https://tramtracker.motat.nz/api/session?token=PEhvkEuq8Pv9InaHvc594uffkEOv7ypV', {credentials: 'include'});
+        }
+
+        // get a session cookie.
+        authToTraccar();
+
+
         function loadPlateMap() {
             return fetch('plates.json')
                 .then(r => r.ok ? r.json() : {})
@@ -683,6 +701,17 @@
         }
         // start loading plates.json now
         loadPlateMap();
+
+        function loadTramMap() {
+            return fetch('trams.json')
+                .then(r => r.ok ? r.json() : {})
+                .then(json => { tramMap = json || {}; })
+                .catch(err => { console.warn('trams.json load failed', err); tramMap = {}; });
+        }
+        loadTramMap();
+
+        // surely enough time has passed to start the socket
+        //const socket = new WebSocket("wss://tramtracker.motat.nz/api/socket");
 
         function normalisePlateToken(s) {
             if (!s) return '';
@@ -739,7 +768,7 @@
 
         // Fetch flights from OpenSky Network
         function loadFlights() {
-            var url = OPENSKY_API_BASE + '?lamin=' + bounds.laMin + '&lomin=' + bounds.loMin + 
+            var url = OPENSKY_API_BASE + '?lamin=' + bounds.laMin + '&lomin=' + bounds.loMin +
                       '&lamax=' + bounds.laMax + '&lomax=' + bounds.loMax;
 
             fetch(url)
@@ -829,11 +858,77 @@
                 });
         }
 
+        var tramMarkers = {};
+
+        // load WST trams
+        function loadTrams() {
+            var url = 'https://tramtracker.motat.nz/api/positions';
+
+            fetch(url, {credentials: "include"})
+                .then(response => response.json())
+                .then(data => {
+                    // Process tram data
+                    if (!data) {
+                        console.warn('Invalid Tram Tracker response');
+                        return;
+                    }
+
+                    // Clear current trams
+                    for (var id in tramMarkers) {
+                        if (tramMarkers.hasOwnProperty(id)) {
+                            layers.trams.removeLayer(tramMarkers[id]);
+                        }
+                    }
+                    tramMarkers = {};
+
+                    for (var i = 0; i < data.length; i++) {
+                        var device = data[i];
+                        var tramMapping = tramMap[device.deviceId];
+                        var tramNumber = tramMapping.number;
+                        var tramModel = tramMapping.model;
+                        var lon = device.longitude;
+                        var lat = device.latitude;
+                        var altitude = device.altitude;
+                        var velocity = device.speed;
+                        var heading = device.course;
+
+                        // Skip if coordinates are null
+                        if (lat === null || lon === null) continue;
+
+                        // Convert velocity from m/s to km/h
+                        var speedKmh = velocity !== null ? (velocity * 3.6).toFixed(1) : 'N/A';
+
+                        // Heading degrees (0-360)
+                        var headingDeg = heading !== null ? heading.toFixed(1) : 'N/A';
+
+                        var tooltipHtml = '<b>' + tramNumber + '</b><br>' +
+                            'Model: ' + tramModel + '<br>' +
+                            'Speed: ' + speedKmh + ' km/h<br>' +
+                            'Altitude: ' + altitude + ' m<br>' +
+                            'Heading: ' + headingDeg + '°';
+
+                        var tramMarker = L.marker([lat, lon], {
+                            icon: tramIcon
+                        });
+
+                        tramMarker.bindTooltip(tooltipHtml);
+                        tramMarker.addTo(layers.trams);
+                        tramMarkers[tramNumber] = tramMarker;
+                    }
+
+                    console.log('Loaded ' + Object.keys(tramMarkers).length + ' trams from Tram Tracker');
+                })
+                .catch(err => {
+                    console.error('Error loading flights from Tram Tracker:', err);
+                    $("#status").text("Error loading trams: " + err.message);
+                });
+        }
+
         function getIconForRouteType(routeType, routeId) {
             if (routeId && routeId.includes('AIR')) {
                 return airportlinkIcon;
             }
-            
+
             if (routeId && routeId.includes('24R')) {
                 return twentyfourR;
             }
@@ -885,11 +980,11 @@
             if (routeId && routeId.includes('75')) {
                 return seventyfive;
             }
-            
+
             if (routeId && routeId.includes('WSTH')) {
                 return ferryIcon;
             }
-            
+
             if (routeId && routeId.includes('E-W')) {
                 return eastwestLine;
             }
@@ -974,7 +1069,7 @@
                         var desc = "<b>" + stopName + "</b>";
 
                         if (lat && lng) {
-                            var stopMarker = L.marker([lat, lng], { 
+                            var stopMarker = L.marker([lat, lng], {
                                 icon: stopIcon,
                                 desc: desc,
                                 opacity: 0.6
@@ -1013,6 +1108,7 @@
             loadBusServices();
             loadBusStops();
             loadFlights();
+            loadTrams();
             loop();
         })
         .catch(err => {
@@ -1029,7 +1125,7 @@
             hasLoaded = true;
 
             map.spin(true);
-            
+
             // Fetch vehicles
             fetch('https://api.at.govt.nz/realtime/legacy/vehiclelocations', {
                 method: 'GET',
@@ -1084,7 +1180,7 @@
                             }
                         }
 
-                        marker = L.marker([v.position.latitude || 0, v.position.longitude || 0], { 
+                        marker = L.marker([v.position.latitude || 0, v.position.longitude || 0], {
                             icon: icon,
                             desc: desc,
                             opacity: 1
@@ -1204,7 +1300,7 @@
 
         // Fetch flights from OpenSky Network
         function loadFlights() {
-            var url = OPENSKY_API_BASE + '?lamin=' + bounds.laMin + '&lomin=' + bounds.loMin + 
+            var url = OPENSKY_API_BASE + '?lamin=' + bounds.laMin + '&lomin=' + bounds.loMin +
                       '&lamax=' + bounds.laMax + '&lomax=' + bounds.loMax;
 
             fetch(url)
@@ -1301,6 +1397,7 @@
 
             // Also fetch flights on each loop
             loadFlights();
+            loadTrams();
         }
         setInterval(loop, 10000);
     </script>
