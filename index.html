@@ -715,9 +715,6 @@
         }
         loadTramMap();
 
-        // surely enough time has passed to start the socket
-        //const socket = new WebSocket("wss://tramtracker.motat.nz/api/socket");
-
         function normalisePlateToken(s) {
             if (!s) return '';
             return s.toString().toUpperCase().replace(/[^A-Z0-9]/g,'');
@@ -910,7 +907,7 @@
                             'Speed: ' + speedKmh + ' km/h<br>' +
                             'Altitude: ' + altitude + ' m<br>' +
                             'Heading: ' + headingDeg + '°';
-
+                        
                         var tramMarker = L.marker([lat, lon], {
                             icon: tramIcon,
                             rotationAngle: heading || 0
@@ -1122,6 +1119,51 @@
             $("#status").text("Error loading routes.");
         });
 
+        // push-based handling for tram stuff
+        const socket = new WebSocket("wss://tramtracker.motat.nz/api/socket");
+        socket.addEventListener("message", (event) => {
+          const message = JSON.parse(event.data);
+          if (Object.hasOwn(message, "positions")) {
+            for (var i = 0; i < message.positions.length; i++) {
+                var device = message.positions[i];
+                console.log(device)
+                var tramMapping = tramMap[device.deviceId];
+                var tramNumber = tramMapping.number;
+                layers.trams.removeLayer(tramMarkers[tramNumber]);
+                var tramModel = tramMapping.model;
+                var lon = device.longitude;
+                var lat = device.latitude;
+                var altitude = device.altitude;
+                var velocity = device.speed;
+                var heading = device.course;
+
+                // Skip if coordinates are null
+                if (lat === null || lon === null) continue;
+
+                // Convert velocity from m/s to km/h
+                var speedKmh = velocity !== null ? (velocity * 3.6).toFixed(1) : 'N/A';
+
+                // Heading degrees (0-360)
+                var headingDeg = heading !== null ? heading.toFixed(1) : 'N/A';
+
+                var tooltipHtml = '<b>' + tramNumber + '</b><br>' +
+                    'Model: ' + tramModel + '<br>' +
+                    'Speed: ' + speedKmh + ' km/h<br>' +
+                    'Altitude: ' + altitude + ' m<br>' +
+                    'Heading: ' + headingDeg + '°';
+
+                var tramMarker = L.marker([lat, lon], {
+                    icon: tramIcon,
+                    rotationAngle: heading || 0
+                });
+
+                tramMarker.bindTooltip(tooltipHtml);
+                tramMarker.addTo(layers.trams);
+                tramMarkers[tramNumber] = tramMarker;
+            }
+          }
+        });
+
         function loop() {
             if (hasLoaded && !document.hasFocus()) {
                 console.log("tab unfocused, skipping");
@@ -1284,7 +1326,7 @@
 
             // Also fetch flights on each loop
             loadFlights();
-            loadTrams();
+            //loadTrams();
         }
         setInterval(loop, 10000);
     </script>
