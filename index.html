@@ -578,6 +578,9 @@
             trams: L.layerGroup().addTo(map)
         };
 
+        var stopFlagEnabled = location.hash.search("stops") != -1;
+
+
         var search = L.control.search({
             layer: L.layerGroup([layers[2], layers[3], layers[4], layers[null], layers.stops]),
             initial: false,
@@ -637,10 +640,11 @@
         });
 
         window.colourscheme = "Route";
-        if (location.hash) {
-            window.colourscheme = location.hash.slice(1);
-            $("#colourscheme").val(window.colourscheme);
-        }
+
+        //if (location.hash) {
+        //    window.colourscheme = location.hash.slice(1);
+        //    $("#colourscheme").val(window.colourscheme);
+        //}
 
         function updateMarkerOpacity(marker) {
             var opacity = 1;
@@ -907,7 +911,7 @@
                             'Speed: ' + speedKmh + ' km/h<br>' +
                             'Altitude: ' + altitude + ' m<br>' +
                             'Heading: ' + headingDeg + '°';
-                        
+
                         var tramMarker = L.marker([lat, lon], {
                             icon: tramIcon,
                             rotationAngle: heading || 0
@@ -1108,7 +1112,9 @@
                 }
             }
             loadBusServices();
-            loadBusStops();
+            if (stopFlagEnabled) {
+              loadBusStops();
+            }
             loadFlights();
             loadTrams();
             loop();
@@ -1231,7 +1237,8 @@
                             icon: icon,
                             desc: desc,
                             opacity: 1,
-                            rotationAngle: v.position.bearing || 0
+                            // note: this will look silly. turned off by default.
+                            // rotationAngle: v.position.bearing || 0
                         });
                         marker._entityId = id;
                         marker.route_type = routeType;
