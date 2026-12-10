@@ -1139,7 +1139,13 @@
                     if (!v) continue;
 
                     var vehicleInfo = v.vehicle || {};
+                    const busMatch = /^(TR|BA|HE|GB|NB|RT|WB)(\d*)/;
                     var label = vehicleInfo.label || ("id " + id);
+                    if (busMatch.test(label)) {
+                      var busValues = busMatch.exec(label);
+                      // snips leading zero off WB and HE bus numbers
+                      var label = busValues[1] + Number(busValues[2]);
+                    }
                     var desc = "<b>" + label + "</b><br>";
                     var layer = layers[null];
                     var marker = markers[id];
