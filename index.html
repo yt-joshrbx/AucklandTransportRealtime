@@ -51,15 +51,6 @@
     <h1 id="title">Welcome to the Auckland Transport Transit Realtime Map!</h1>
     <div id="map"></div>
     <script>
-
-        function authToTraccar() {
-          fetch('https://tramtracker.motat.nz/api/session?token=PEhvkEuq8Pv9InaHvc594uffkEOv7ypV', {credentials: 'include'});
-          setTimeout(null, 1000);
-        }
-
-        // get a session cookie.
-        authToTraccar();
-
         var map = L.map('map', {
             center: [-36.8862, 174.7651],
             zoom: 12,
@@ -863,73 +854,6 @@
                 });
         }
 
-        var tramMarkers = {};
-
-        // load WST trams
-        function loadTrams() {
-            var url = 'https://tramtracker.motat.nz/api/positions';
-
-            fetch(url, {credentials: "include"})
-                .then(response => response.json())
-                .then(data => {
-                    // Process tram data
-                    if (!data) {
-                        console.warn('Invalid Tram Tracker response');
-                        return;
-                    }
-
-                    // Clear current trams
-                    for (var id in tramMarkers) {
-                        if (tramMarkers.hasOwnProperty(id)) {
-                            layers.trams.removeLayer(tramMarkers[id]);
-                        }
-                    }
-                    tramMarkers = {};
-
-                    for (var i = 0; i < data.length; i++) {
-                        var device = data[i];
-                        var tramMapping = tramMap[device.deviceId];
-                        var tramNumber = tramMapping.number;
-                        var tramModel = tramMapping.model;
-                        var lon = device.longitude;
-                        var lat = device.latitude;
-                        var altitude = device.altitude;
-                        var velocity = device.speed;
-                        var heading = device.course;
-
-                        // Skip if coordinates are null
-                        if (lat === null || lon === null) continue;
-
-                        // Convert velocity from m/s to km/h
-                        var speedKmh = velocity !== null ? (velocity * 3.6).toFixed(1) : 'N/A';
-
-                        // Heading degrees (0-360)
-                        var headingDeg = heading !== null ? heading.toFixed(1) : 'N/A';
-
-                        var tooltipHtml = '<b>' + tramNumber + '</b><br>' +
-                            'Model: ' + tramModel + '<br>' +
-                            'Speed: ' + speedKmh + ' km/h<br>' +
-                            'Altitude: ' + altitude + ' m<br>' +
-                            'Heading: ' + headingDeg + '°';
-
-                        var tramMarker = L.marker([lat, lon], {
-                            icon: tramIcon,
-                            rotationAngle: heading || 0
-                        });
-
-                        tramMarker.bindTooltip(tooltipHtml);
-                        tramMarker.addTo(layers.trams);
-                        tramMarkers[tramNumber] = tramMarker;
-                    }
-
-                    console.log('Loaded ' + Object.keys(tramMarkers).length + ' trams from Tram Tracker');
-                })
-                .catch(err => {
-                    console.error('Error loading flights from Tram Tracker:', err);
-                    $("#status").text("Error loading trams: " + err.message);
-                });
-        }
-
         function getIconForRouteType(routeType, routeId) {
             if (routeId && routeId.includes('AIR')) {
                 return airportlinkIcon;
@@ -1116,7 +1040,6 @@
               loadBusStops();
             }
             loadFlights();
-            loadTrams();
             loop();
         })
         .catch(err => {
@@ -1125,50 +1048,61 @@
             $("#status").text("Error loading routes.");
         });
 
-        // push-based handling for tram stuff
-        const socket = new WebSocket("wss://tramtracker.motat.nz/api/socket");
-        socket.addEventListener("message", (event) => {
-          const message = JSON.parse(event.data);
-          if (Object.hasOwn(message, "positions")) {
-            for (var i = 0; i < message.positions.length; i++) {
-                var device = message.positions[i];
-                console.log(device)
-                var tramMapping = tramMap[device.deviceId];
-                var tramNumber = tramMapping.number;
-                layers.trams.removeLayer(tramMarkers[tramNumber]);
-                var tramModel = tramMapping.model;
-                var lon = device.longitude;
-                var lat = device.latitude;
-                var altitude = device.altitude;
-                var velocity = device.speed;
-                var heading = device.course;
+        function tramSetup() {
+          // get a session cookie.
+          fetch('https://tramtracker.motat.nz/api/session?token=PEhvkEuq8Pv9InaHvc594uffkEOv7ypV', {credentials: 'include'});
+          // setup tram markers object
+          tramMarkers = {};
+          const socket = new WebSocket("wss://tramtracker.motat.nz/api/socket");
+          socket.addEventListener("message", (event) => {
+            const message = JSON.parse(event.data);
+            console.log(tramMapping);
+            if (Object.hasOwn(message, "positions")) {
+              for (var i = 0; i < message.positions.length; i++) {
+                  var device = message.positions[i];
+                  console.log(device)
+                  var tramMapping = tramMap[device.deviceId];
+                  var tramNumber = tramMapping.number;
+                  // leaflet has a seizure if I try removing something non-existant
+                  if (layers.trams.hasLayer(tramMarkers[tramNumber])) {
+                    layers.trams.removeLayer(tramMarkers[tramNumber]);
+                  }
+                  var tramModel = tramMapping.model;
+                  var lon = device.longitude;
+                  var lat = device.latitude;
+                  var altitude = device.altitude;
+                  var velocity = device.speed;
+                  var heading = device.course;
 
-                // Skip if coordinates are null
-                if (lat === null || lon === null) continue;
+                  // Skip if coordinates are null
+                  if (lat === null || lon === null) continue;
 
-                // Convert velocity from m/s to km/h
-                var speedKmh = velocity !== null ? (velocity * 3.6).toFixed(1) : 'N/A';
+                  // Convert velocity from m/s to km/h
+                  var speedKmh = velocity !== null ? (velocity * 3.6).toFixed(1) : 'N/A';
 
-                // Heading degrees (0-360)
-                var headingDeg = heading !== null ? heading.toFixed(1) : 'N/A';
+                  // Heading degrees (0-360)
+                  var headingDeg = heading !== null ? heading.toFixed(1) : 'N/A';
 
-                var tooltipHtml = '<b>' + tramNumber + '</b><br>' +
-                    'Model: ' + tramModel + '<br>' +
-                    'Speed: ' + speedKmh + ' km/h<br>' +
-                    'Altitude: ' + altitude + ' m<br>' +
-                    'Heading: ' + headingDeg + '°';
+                  var tooltipHtml = '<b>' + tramNumber + '</b><br>' +
+                      'Model: ' + tramModel + '<br>' +
+                      'Speed: ' + speedKmh + ' km/h<br>' +
+                      'Altitude: ' + altitude + ' m<br>' +
+                      'Heading: ' + headingDeg + '°';
 
-                var tramMarker = L.marker([lat, lon], {
-                    icon: tramIcon,
-                    rotationAngle: heading || 0
-                });
+                  var tramMarker = L.marker([lat, lon], {
+                      icon: tramIcon,
+                      rotationAngle: heading || 0
+                  });
 
-                tramMarker.bindTooltip(tooltipHtml);
-                tramMarker.addTo(layers.trams);
-                tramMarkers[tramNumber] = tramMarker;
+                  tramMarker.bindTooltip(tooltipHtml);
+                  tramMarker.addTo(layers.trams);
+                  tramMarkers[tramNumber] = tramMarker;
+              }
             }
-          }
-        });
+          });
+        }
+
+        tramSetup();
 
         function loop() {
             if (hasLoaded && !document.hasFocus()) {
@@ -1333,7 +1267,6 @@
 
             // Also fetch flights on each loop
             loadFlights();
-            //loadTrams();
         }
         setInterval(loop, 10000);
     </script>
